@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Wake Up Akita 2026 — Door Scanner</title>
+  <style>
+    :root {
+      --bg:      #0a0a0f;
+      --surface: #141420;
+      --border:  #1e1e30;
+      --accent:  #00c6ff;
+      --violet:  #7c3aed;
+      --green:   #22c55e;
+      --yellow:  #f59e0b;
+      --red:     #ef4444;
+      --text:    #f0f0ff;
+      --muted:   rgba(240,240,255,0.45);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh;
+      padding-bottom: 60px;
+    }
+
+    .header {
+      background: linear-gradient(135deg, #00c6ff, #0072ff 50%, #7c3aed);
+      padding: 20px 16px 24px;
+      text-align: center;
+    }
+    .header .label { font-size: 10px; letter-spacing: 4px; text-transform: uppercase; opacity: 0.7; margin-bottom: 4px; }
+    .header h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+    .header .sub { font-size: 12px; opacity: 0.65; margin-top: 4px; }
+
+    .stats { display: flex; gap: 10px; padding: 16px; }
+    .stat-card {
+      flex: 1; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 10px; text-align: center;
+      text-decoration: none; color: var(--text); cursor: pointer;
+    }
+    .stat-card .num { font-size: 28px; font-weight: 800; line-height: 1; }
+    .stat-card .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; opacity: 0.5; margin-top: 4px; }
+    .stat-card.total .num   { color: var(--accent); }
+    .stat-card.checked .num { color: var(--green); }
+    .stat-card.pending .num { color: var(--yellow); }
+
+    .section { padding: 0 16px 16px; }
+    .section-title { font-size: 10px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+
+    #camera-container {
+      position: relative; background: #000; border-radius: 16px;
+      overflow: hidden; width: 100%; aspect-ratio: 1/1; max-height: 320px; display: none;
+      margin-bottom: 12px;
+    }
+    #video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .scan-frame {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 65%; aspect-ratio: 1; border: 2px solid var(--accent); border-radius: 12px;
+      box-shadow: 0 0 0 2000px rgba(0,0,0,0.5);
+    }
+    .scan-line {
+      position: absolute; left: 17.5%; width: 65%; height: 2px;
+      background: var(--accent); opacity: 0.8;
+      animation: scanAnim 2s linear infinite;
+    }
+    @keyframes scanAnim {
+      0%   { top: 17.5%; }
+      50%  { top: calc(82.5% - 2px); }
+      100% { top: 17.5%; }
+    }
+
+    .btn {
+      display: block; width: 100%; padding: 15px; border: none; border-radius: 12px;
+      font-size: 15px; font-weight: 700; cursor: pointer; text-align: center;
+      transition: opacity 0.15s, transform 0.1s; letter-spacing: 0.3px;
+    }
+    .btn:active { transform: scale(0.97); opacity: 0.9; }
+    .btn-camera   { background: linear-gradient(135deg, #00c6ff, #0072ff); color: #fff; margin-bottom: 12px; }
+    .btn-stop     { background: #1e1e30; color: var(--muted); margin-bottom: 12px; display: none; }
+    .btn-checkin  { background: var(--green);  color: #fff; margin-top: 12px; }
+    .btn-override { background: var(--yellow); color: #000; margin-top: 8px; }
+
+    .manual-wrap { display: flex; gap: 8px; margin-bottom: 8px; }
+    .manual-input {
+      flex: 1; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 13px 14px; font-size: 14px; color: var(--text);
+      font-family: monospace; letter-spacing: 1px; outline: none;
+    }
+    .manual-input:focus { border-color: var(--accent); }
+    .manual-input::placeholder { color: var(--muted); letter-spacing: 0; font-family: inherit; }
+    .btn-lookup {
+      background: var(--violet); color: #fff; border: none; border-radius: 10px;
+      padding: 13px 18px; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+
+    #result-card {
+      display: none; border-radius: 16px; padding: 20px; margin-bottom: 16px;
+    }
+    #result-card.valid           { background: rgba(34,197,94,0.12);  border: 1.5px solid var(--green); }
+    #result-card.already-in      { background: rgba(245,158,11,0.12); border: 1.5px solid var(--yellow); }
+    #result-card.payment-pending { background: rgba(124,58,237,0.12); border: 1.5px solid var(--violet); }
+    #result-card.not-found       { background: rgba(239,68,68,0.1);   border: 1.5px solid var(--red); }
+
+    .result-status { font-size: 11px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; margin-bottom: 8px; }
+    .result-name   { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    .result-detail { font-size: 13px; color: var(--muted); line-height: 1.6; white-space: pre-line; }
+    .result-status.green  { color: var(--green); }
+    .result-status.yellow { color: var(--yellow); }
+    .result-status.violet { color: var(--violet); }
+    .result-status.red    { color: var(--red); }
+
+    #success-flash {
+      position: fixed; inset: 0; background: var(--green);
+      flex-direction: column; align-items: center; justify-content: center;
+      z-index: 9999; display: none;
+    }
+    #success-flash .ok-circle {
+      width: 120px; height: 120px; border-radius: 50%;
+      background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; margin-bottom: 20px;
+    }
+    #success-flash .ok-text { font-size: 64px; }
+    #success-flash .ok-name { font-size: 26px; font-weight: 800; color: #fff; text-align: center; }
+    #success-flash .ok-sub  { font-size: 14px; color: rgba(255,255,255,0.75); margin-top: 8px; }
+
+    .checkin-list { list-style: none; }
+    .checkin-item {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+    }
+    .checkin-item .name   { font-size: 14px; font-weight: 600; }
+    .checkin-item .ticket { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .checkin-item .time   { font-size: 13px; color: var(--green); font-weight: 700; }
+
+    .sheet-link {
+      display: block; text-align: center; color: var(--accent); text-decoration: none;
+      font-size: 13px; font-weight: 600; padding: 14px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 12px;
+    }
+    .divider { height: 1px; background: var(--border); margin: 20px 0; }
+    .spinner {
+      display: inline-block; width: 18px; height: 18px;
+      border: 2px solid rgba(255,255,255,0.2); border-top-color: #fff;
+      border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <div id="success-flash">
+    <div class="ok-circle"><div class="ok-text">✓</div></div>
+    <div class="ok-name" id="flash-name"></div>
+    <div class="ok-sub">Checked In</div>
+  </div>
+
+  <div class="header">
+    <div class="label">Door Scanner</div>
+    <h1>Wake Up Akita 2026</h1>
+    <div class="sub">秋田のビーチパーティー</div>
+  </div>
+
+  <div class="stats">
+    <a class="stat-card total"   id="stat-total"   href="#" target="_blank"><div class="num" id="num-total">—</div><div class="lbl">Total</div></a>
+    <a class="stat-card checked" id="stat-checked" href="#" target="_blank"><div class="num" id="num-checked">—</div><div class="lbl">Checked In</div></a>
+    <a class="stat-card pending" id="stat-pending" href="#" target="_blank"><div class="num" id="num-pending">—</div><div class="lbl">Pending</div></a>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Scan QR Code</div>
+    <button class="btn btn-camera" id="btn-camera" onclick="startCamera()">Scan with Camera</button>
+    <button class="btn btn-stop"   id="btn-stop"   onclick="stopCamera()">Stop Camera</button>
+    <div id="camera-container">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="scan-frame"></div>
+      <div class="scan-line"></div>
+    </div>
+    <div class="divider"></div>
+    <div class="section-title">Or Enter Code Manually</div>
+    <div class="manual-wrap">
+      <input type="text" id="manual-input" class="manual-input" placeholder="QR-WUA-XXXXXXXX"
+             autocapitalize="characters" autocomplete="off"
+             onkeydown="if(event.key==='Enter') lookupManual()">
+      <button class="btn-lookup" onclick="lookupManual()">Look Up</button>
+    </div>
+    <div id="result-card">
+      <div class="result-status" id="result-status-text"></div>
+      <div class="result-name"   id="result-name"></div>
+      <div class="result-detail" id="result-detail"></div>
+      <button class="btn btn-checkin"  id="btn-checkin"  onclick="doCheckIn()"         style="display:none;">Check In</button>
+      <button class="btn btn-override" id="btn-override" onclick="doOverrideCheckIn()"  style="display:none;">Override — Check In Anyway</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="divider"></div>
+    <div class="section-title" style="margin-bottom:16px;">Recent Check-ins</div>
+    <ul class="checkin-list" id="checkin-list">
+      <li style="color:var(--muted);font-size:13px;">Loading...</li>
+    </ul>
+  </div>
+
+  <div class="section">
+    <a class="sheet-link" id="sheet-link" href="https://docs.google.com/spreadsheets/d/18sY-zrmETmhKxLS0Z8w1pLkAaaxgFKRXsfrjqVu5oS0/edit" target="_blank">
+      Open Google Sheet
+    </a>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script>
+    // ── YOUR APPS SCRIPT URL ──────────────────────────────────
+    var GAS_URL = "https://script.google.com/macros/s/AKfycbzrQZ780Z6hiSoeeXs81IKlW1yfDXNx8iQhrHr8zRYVPPTAfeNYFrDyl6EGOVHwAb9U/exec";
+
+    // ── STATE ─────────────────────────────────────────────────
+    var currentGuest = null;
+    var scanInterval = null;
+    var cameraStream = null;
+
+    // ── INIT ──────────────────────────────────────────────────
+    window.onload = function() {
+      refreshStats();
+      refreshCheckIns();
+      setInterval(refreshStats,    30000);
+      setInterval(refreshCheckIns, 20000);
+    };
+
+    // ── API CALL HELPER ───────────────────────────────────────
+    function api(params, callback) {
+      var url = GAS_URL + "?" + Object.keys(params).map(function(k) {
+        return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+      }).join("&");
+
+      fetch(url)
+        .then(function(r) { return r.json(); })
+        .then(callback)
+        .catch(function(err) { callback({ error: err.message }); });
+    }
+
+    // ── STATS ─────────────────────────────────────────────────
+    function refreshStats() {
+      api({ action: "stats" }, function(data) {
+        document.getElementById("num-total").textContent   = data.total   || 0;
+        document.getElementById("num-checked").textContent = data.checkedIn || 0;
+        document.getElementById("num-pending").textContent = data.pending  || 0;
+        var url = data.sheetUrl || "#";
+        document.getElementById("stat-total").href   = url;
+        document.getElementById("stat-checked").href = url;
+        document.getElementById("stat-pending").href = url;
+      });
+    }
+
+    // ── RECENT CHECK-INS ──────────────────────────────────────
+    function refreshCheckIns() {
+      api({ action: "recent" }, function(data) {
+        var ul   = document.getElementById("checkin-list");
+        var list = data.items || [];
+        if (list.length === 0) {
+          ul.innerHTML = '<li style="color:var(--muted);font-size:13px;">No check-ins yet.</li>';
+          return;
+        }
+        ul.innerHTML = list.map(function(ci) {
+          return '<li class="checkin-item">' +
+            '<div><div class="name">'   + esc(ci.name)       + '</div>' +
+            '<div class="ticket">'      + esc(ci.ticketType)  + '</div></div>' +
+            '<div class="time">'        + esc(ci.time)        + '</div></li>';
+        }).join("");
+      });
+    }
+
+    // ── CAMERA ───────────────────────────────────────────────
+    function startCamera() {
+      var container = document.getElementById("camera-container");
+      var video     = document.getElementById("video");
+
+      container.style.display = "block";
+      document.getElementById("btn-camera").style.display = "none";
+      document.getElementById("btn-stop").style.display   = "block";
+
+      // Try back camera first, fall back step by step for iOS compatibility
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: "environment" } } })
+        .catch(function() { return navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); })
+        .catch(function() { return navigator.mediaDevices.getUserMedia({ video: true }); })
+        .then(function(stream) {
+          cameraStream    = stream;
+          video.srcObject = stream;
+          var p = video.play();
+          if (p) p.catch(function() {});
+          scanInterval = setInterval(function() { scanFrame(video); }, 250);
+        })
+        .catch(function(err) {
+          stopCamera();
+          if (err.name === "NotAllowedError") {
+            alert("Camera blocked.\n\niPhone fix:\nSettings → Safari → Camera → Allow\n\nThen reload this page.");
+          } else {
+            alert("Camera error: " + err.message + "\n\nUse manual input below instead.");
+          }
+        });
+    }
+
+    function stopCamera() {
+      if (scanInterval) { clearInterval(scanInterval); scanInterval = null; }
+      if (cameraStream) { cameraStream.getTracks().forEach(function(t) { t.stop(); }); cameraStream = null; }
+      document.getElementById("camera-container").style.display = "none";
+      document.getElementById("btn-camera").style.display = "block";
+      document.getElementById("btn-stop").style.display   = "none";
+    }
+
+    function scanFrame(video) {
+      if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
+      var canvas = document.createElement("canvas");
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      var code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: "dontInvert" });
+      if (code && code.data) {
+        var val = code.data.trim().toUpperCase();
+        if (val.startsWith("QR-WUA-")) {
+          stopCamera();
+          lookupCode(val);
+        }
+      }
+    }
+
+    // ── MANUAL INPUT ──────────────────────────────────────────
+    function lookupManual() {
+      var val = document.getElementById("manual-input").value.trim().toUpperCase();
+      if (!val) { alert("Please enter a QR code."); return; }
+      lookupCode(val);
+    }
+
+    // ── LOOKUP ────────────────────────────────────────────────
+    function lookupCode(qrCodeId) {
+      showLoading();
+      api({ action: "lookup", qr: qrCodeId }, function(guest) {
+        currentGuest = guest;
+        renderResult(guest);
+      });
+    }
+
+    // ── RENDER RESULT ─────────────────────────────────────────
+    function renderResult(guest) {
+      var card = document.getElementById("result-card");
+      card.className = "";
+      card.style.display = "block";
+      document.getElementById("btn-checkin").style.display  = "none";
+      document.getElementById("btn-override").style.display = "none";
+
+      var s = guest.status;
+      if (s === "VALID") {
+        card.classList.add("valid");
+        setText("green", "VALID TICKET", guest.fullName,
+          guest.ticketType + " × " + (guest.quantity || 1) + "\nOrder: " + guest.orderId);
+        document.getElementById("btn-checkin").style.display = "block";
+      } else if (s === "ALREADY_CHECKED_IN") {
+        card.classList.add("already-in");
+        setText("yellow", "ALREADY CHECKED IN", guest.fullName,
+          "Checked in at: " + guest.checkinTime + "\n" + guest.ticketType + "\nOrder: " + guest.orderId);
+      } else if (s === "PAYMENT_PENDING") {
+        card.classList.add("payment-pending");
+        setText("violet", "PAYMENT PENDING", guest.fullName,
+          guest.message + "\n" + guest.ticketType + "\nOrder: " + guest.orderId);
+        document.getElementById("btn-override").style.display = "block";
+      } else if (s === "NOT_FOUND") {
+        card.classList.add("not-found");
+        setText("red", "NOT FOUND", "Invalid QR Code", guest.message || "Not in the system.");
+        currentGuest = null;
+      } else {
+        card.classList.add("not-found");
+        setText("red", "ERROR", "Something went wrong", JSON.stringify(guest));
+      }
+    }
+
+    function setText(color, status, name, detail) {
+      var el = document.getElementById("result-status-text");
+      el.textContent = status;
+      el.className   = "result-status " + color;
+      document.getElementById("result-name").textContent   = name;
+      document.getElementById("result-detail").textContent = detail;
+    }
+
+    function showLoading() {
+      var card = document.getElementById("result-card");
+      card.style.display = "block";
+      card.className = "";
+      document.getElementById("result-status-text").textContent = "Looking up...";
+      document.getElementById("result-name").textContent        = "";
+      document.getElementById("result-detail").textContent      = "";
+      document.getElementById("btn-checkin").style.display      = "none";
+      document.getElementById("btn-override").style.display     = "none";
+    }
+
+    // ── CHECK IN ──────────────────────────────────────────────
+    function doCheckIn() {
+      if (!currentGuest || !currentGuest.rowNumber) return;
+      performCheckIn(currentGuest.rowNumber, currentGuest.orderId
+        ? document.getElementById("manual-input").value.trim().toUpperCase() || getLastScanned()
+        : "");
+    }
+
+    function doOverrideCheckIn() {
+      if (!currentGuest) return;
+      if (!confirm("Override and check in " + currentGuest.fullName + "?")) return;
+      doCheckIn();
+    }
+
+    var lastScannedQr = "";
+    function getLastScanned() { return lastScannedQr; }
+
+    function performCheckIn(rowNumber, qrCodeId) {
+      var btn = document.getElementById("btn-checkin");
+      btn.disabled   = true;
+      btn.innerHTML  = '<span class="spinner"></span> Checking in...';
+
+      api({ action: "checkin", row: rowNumber, qr: currentGuest.qrCodeId || qrCodeId || lastScannedQr }, function(result) {
+        btn.disabled  = false;
+        btn.innerHTML = "Check In";
+        if (result.success) {
+          showSuccessFlash(result.name);
+          refreshStats();
+          refreshCheckIns();
+          setTimeout(function() {
+            document.getElementById("result-card").style.display = "none";
+            document.getElementById("manual-input").value = "";
+            currentGuest = null;
+          }, 2100);
+        } else {
+          alert("Check-in failed: " + (result.error || "Unknown error"));
+        }
+      });
+    }
+
+    // ── SUCCESS FLASH ─────────────────────────────────────────
+    function showSuccessFlash(name) {
+      var flash = document.getElementById("success-flash");
+      document.getElementById("flash-name").textContent = name;
+      flash.style.display = "flex";
+      setTimeout(function() { flash.style.display = "none"; }, 2200);
+    }
+
+    // ── UTILS ─────────────────────────────────────────────────
+    function esc(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    // Store last scanned QR for check-in
+    var _origLookup = lookupCode;
+    lookupCode = function(qr) { lastScannedQr = qr; _origLookup(qr); };
+  </script>
+</body>
+</html>
